@@ -12,7 +12,6 @@ import { ArrowLeft } from "lucide-react"
 import Link from "next/link"
 
 export default function NewCategoryPage() {
-  const supabase = createClient()
   const router = useRouter()
 
   const [user, setUser] = useState<any>(null)
@@ -23,6 +22,7 @@ export default function NewCategoryPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    const supabase = createClient()
     async function fetchData() {
       const {
         data: { user },
@@ -54,7 +54,7 @@ export default function NewCategoryPage() {
     }
 
     fetchData()
-  }, [router, supabase])
+  }, [router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -68,6 +68,7 @@ export default function NewCategoryPage() {
     }
 
     try {
+      const supabase = createClient()
       const { error } = await supabase.from("menu_categories").insert({
         name,
         description,

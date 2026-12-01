@@ -12,7 +12,6 @@ import { ArrowLeft } from "lucide-react"
 import Link from "next/link"
 
 export default function NewMenuItemPage() {
-  const supabase = createClient()
   const router = useRouter()
 
   const [user, setUser] = useState<any>(null)
@@ -26,6 +25,7 @@ export default function NewMenuItemPage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
+    const supabase = createClient()
     async function fetchData() {
       const {
         data: { user },
@@ -52,7 +52,7 @@ export default function NewMenuItemPage() {
     }
 
     fetchData()
-  }, [router, supabase])
+  }, [router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -73,6 +73,7 @@ export default function NewMenuItemPage() {
     }
 
     try {
+      const supabase = createClient()
       const { error } = await supabase.from("menu_items").insert({
         name,
         description,
