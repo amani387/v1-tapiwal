@@ -210,7 +210,7 @@ export default async function DashboardPage() {
               {/* Right Column - Stats and Management */}
               <div className="space-y-6 lg:col-span-2 min-w-0">
                 <QuickStats totalTaps={totalTaps} totalVisitors={totalVisitors} uniqueId={profile?.unique_id || ""} />
-                {latestOrder && <OrderShipmentTracker order={latestOrder} />}
+                {latestOrder && <OrderShipmentTracker order={latestOrder} editable />}
                 <ProfileEditor profile={profile} />
                 <SocialLinksManager socialLinks={socialLinks || []} userId={user.id} />
               </div>

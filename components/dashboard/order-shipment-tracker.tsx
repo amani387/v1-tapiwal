@@ -1,12 +1,18 @@
 "use client"
 
+import { useState } from "react"
+import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
-import { CheckCircle2, Clock, Package, Printer, Truck, Sparkles, Info } from "lucide-react"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { CheckCircle2, Clock, Package, Printer, Truck, Sparkles, Info, Save, Send, Loader2 } from "lucide-react"
 import type { Order } from "@/lib/types"
 
 interface OrderShipmentTrackerProps {
   order: Order | null
+  editable?: boolean
 }
 
 const STAGES = [
@@ -67,12 +73,54 @@ function getStatusDisplay(status?: string) {
   }
 }
 
-export function OrderShipmentTracker({ order }: OrderShipmentTrackerProps) {
+export function OrderShipmentTracker({ order, editable = false }: OrderShipmentTrackerProps) {
+  const router = useRouter()
+  const [cardsCount, setCardsCount] = useState<number>(order?.number_of_cards || order?.quantity || 1)
+  const [shippingAddr, setShippingAddr] = useState<string>(order?.shipping_address || "")
+  const [isSaving, setIsSaving] = useState(false)
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(null)
+
   if (!order) return null
 
   const activeStageIndex = getStageIndex(order.status)
   const badgeInfo = getStatusDisplay(order.status)
   const qty = order.number_of_cards || order.quantity || 1
+  const isLockedForShipment = ["shipped", "delivered", "completed", "cancelled"].includes(order.status)
+
+  const handleSaveOrder = async (submitForPrinting: boolean) => {
+    setIsSaving(true)
+    setFeedback(null)
+    try {
+      const response = await fetch("/api/orders/update-my-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: order.id,
+          numberOfCards: cardsCount,
+          shippingAddress: shippingAddr,
+          submitForPrinting,
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Failed to update order")
+      }
+      setFeedback({
+        type: "success",
+        text: submitForPrinting
+          ? "Saved and submitted for NFC printing & shipment!"
+          : "Order card count & shipping details updated.",
+      })
+      router.refresh()
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: err instanceof Error ? err.message : "Failed to update order",
+      })
+    } finally {
+      setIsSaving(false)
+    }
+  }
 
   return (
     <Card className="border-border/60 shadow-xs">
@@ -136,7 +184,7 @@ export function OrderShipmentTracker({ order }: OrderShipmentTrackerProps) {
           <div>
             <p className="text-muted-foreground uppercase tracking-wider font-semibold text-[10px]">Shipping Address</p>
             <p className="font-medium text-foreground mt-1 truncate" title={order.shipping_address || "Not specified yet"}>
-              {order.shipping_address || "Set in configuration below"}
+              {order.shipping_address || "Not specified yet"}
             </p>
           </div>
 
@@ -150,11 +198,84 @@ export function OrderShipmentTracker({ order }: OrderShipmentTrackerProps) {
           </div>
         </div>
 
+        {/* Editable Card Count & Shipping Address for Individual / Hotel */}
+        {editable && !isLockedForShipment && (
+          <div className="rounded-xl border border-border/60 bg-background p-4 space-y-4">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-1.5">
+                <Label htmlFor="orderCardsCount" className="text-xs font-semibold">
+                  Physical Cards Needed
+                </Label>
+                <Input
+                  id="orderCardsCount"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={cardsCount}
+                  onChange={(e) => setCardsCount(Math.max(1, Number(e.target.value) || 1))}
+                  className="h-9"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Need 6 copies of this card? Just set 6.
+                </p>
+              </div>
+              <div className="grid gap-1.5 sm:col-span-2">
+                <Label htmlFor="orderShippingAddress" className="text-xs font-semibold">
+                  Delivery / Shipping Address
+                </Label>
+                <Input
+                  id="orderShippingAddress"
+                  placeholder="Street, Building, City, Country"
+                  value={shippingAddr}
+                  onChange={(e) => setShippingAddr(e.target.value)}
+                  className="h-9"
+                />
+              </div>
+            </div>
+
+            {feedback && (
+              <div
+                className={`rounded-lg p-2.5 text-xs font-medium ${
+                  feedback.type === "success"
+                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20"
+                    : "bg-destructive/10 text-destructive border border-destructive/20"
+                }`}
+              >
+                {feedback.text}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleSaveOrder(false)}
+                disabled={isSaving}
+                className="gap-1.5"
+              >
+                {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                Save Quantity &amp; Address
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => handleSaveOrder(true)}
+                disabled={isSaving}
+                className="gap-1.5"
+              >
+                {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                Submit for Printing &amp; Shipment
+              </Button>
+            </div>
+          </div>
+        )}
+
         {/* Always Editable Notice */}
         <div className="flex items-start gap-2.5 rounded-lg bg-primary/5 border border-primary/15 px-3.5 py-2.5 text-xs text-muted-foreground">
           <Info className="h-4 w-4 shrink-0 text-primary mt-0.5" />
           <span>
-            Every NFC card points to your live Tapiwal link — even after your cards are printed and shipped, you can log in anytime to edit names, phone numbers, job titles, or social links.
+            Every NFC card points to your live Tapiwal link — even after your cards are printed and shipped, you can log in anytime to edit your details.
           </span>
         </div>
       </CardContent>

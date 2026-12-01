@@ -23,7 +23,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     const { data: employee } = await adminClient
       .from("employees")
-      .select("*, companies!inner(admin_user_id)")
+      .select("*, companies!inner(id, admin_user_id, card_limit, order_id)")
       .eq("id", id)
       .single()
 
@@ -42,8 +42,12 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     if (body.title !== undefined) updates.title = body.title ? String(body.title).trim() : null
     if (body.bio !== undefined) updates.bio = body.bio ? String(body.bio).trim() : null
     if (body.isActive !== undefined) updates.is_active = Boolean(body.isActive)
+    if (body.cardQuantity !== undefined) {
+      updates.card_quantity = Math.max(1, Math.min(500, Number(body.cardQuantity) || 1))
+    }
 
-    const { data: updated, error: updateError } = await adminClient
+    let updated: any = null
+    const { data: resData, error: updateError } = await adminClient
       .from("employees")
       .update(updates)
       .eq("id", id)
@@ -51,7 +55,51 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       .single()
 
     if (updateError) {
-      return NextResponse.json({ error: updateError.message }, { status: 500 })
+      if (updates.card_quantity !== undefined) {
+        const { card_quantity: _ignored, ...baseUpdates } = updates
+        const { data: fallbackData, error: fallbackErr } = await adminClient
+          .from("employees")
+          .update(baseUpdates)
+          .eq("id", id)
+          .select("*")
+          .single()
+        if (fallbackErr) {
+          return NextResponse.json({ error: fallbackErr.message }, { status: 500 })
+        }
+        updated = fallbackData
+      } else {
+        return NextResponse.json({ error: updateError.message }, { status: 500 })
+      }
+    } else {
+      updated = resData
+    }
+
+    // Automatically expand company card limit & pending order count if allocated cards exceed current limit
+    const company = employee.companies as any
+    if (company?.id && updates.card_quantity !== undefined) {
+      const { data: allEmployees } = await adminClient
+        .from("employees")
+        .select("card_quantity")
+        .eq("company_id", company.id)
+
+      const totalAllocated = (allEmployees || []).reduce(
+        (sum: number, emp: any) => sum + (Number(emp.card_quantity) || 1),
+        0,
+      )
+
+      if (totalAllocated > (Number(company.card_limit) || 0)) {
+        await adminClient
+          .from("companies")
+          .update({ card_limit: totalAllocated, updated_at: new Date().toISOString() })
+          .eq("id", company.id)
+
+        if (company.order_id) {
+          await adminClient
+            .from("orders")
+            .update({ number_of_cards: totalAllocated, updated_at: new Date().toISOString() })
+            .eq("id", company.order_id)
+        }
+      }
     }
 
     return NextResponse.json({ success: true, employee: updated })

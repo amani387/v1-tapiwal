@@ -233,7 +233,8 @@ CREATE POLICY "Admins can view all companies"
     )
   );
 
--- 6. Allow analytics & profile_views tracking for employee cards too
+-- 6. Allow analytics & profile_views tracking for employee cards too, plus per-person card quantities
+ALTER TABLE public.employees ADD COLUMN IF NOT EXISTS card_quantity INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE public.analytics ALTER COLUMN user_id DROP NOT NULL;
 ALTER TABLE public.analytics ADD COLUMN IF NOT EXISTS employee_id UUID REFERENCES public.employees(id) ON DELETE CASCADE;
 CREATE INDEX IF NOT EXISTS idx_analytics_employee_id ON public.analytics(employee_id);

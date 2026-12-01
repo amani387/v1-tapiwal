@@ -1,10 +1,8 @@
 import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
+import { createAdminClient } from "@/lib/supabase/admin"
 import { DashboardHeader } from "@/components/dashboard/dashboard-header"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import Link from "next/link"
-import { Plus, ArrowLeft } from "lucide-react"
+import { HotelDashboardManager } from "@/components/dashboard/hotel-dashboard-manager"
 
 export default async function HotelMenuPage() {
   const supabase = await createClient()
@@ -24,85 +22,47 @@ export default async function HotelMenuPage() {
     redirect("/dashboard")
   }
 
-  const { data: hotelMenu } = await supabase.from("hotel_menus").select("*").eq("user_id", user.id).single()
+  const adminClient = createAdminClient()
+  const { data: hotelMenu } = await adminClient.from("hotel_menus").select("*").eq("user_id", user.id).maybeSingle()
 
-  const { data: categories } = await supabase
+  const { data: categories } = await adminClient
     .from("menu_categories")
     .select("*")
     .eq("menu_id", hotelMenu?.id || "")
+    .order("display_order", { ascending: true })
 
-  const { data: menuItems } = await supabase
-    .from("menu_items")
+  const categoryIds = (categories || []).map((c) => c.id)
+  const { data: menuItems } =
+    categoryIds.length > 0
+      ? await adminClient
+          .from("menu_items")
+          .select("*")
+          .in("category_id", categoryIds)
+          .order("display_order", { ascending: true })
+          .order("created_at", { ascending: false })
+      : { data: [] }
+
+  const { data: matchedOrders } = await adminClient
+    .from("orders")
     .select("*")
-    .in("category_id", categories?.map((c) => c.id) || [])
+    .ilike("email", user.email || profile?.email || "")
+    .order("created_at", { ascending: false })
+    .limit(1)
+  const latestOrder = matchedOrders && matchedOrders.length > 0 ? matchedOrders[0] : null
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col bg-muted/20">
       <DashboardHeader user={profile} />
-
-      <main className="flex-1 bg-muted/30">
-        <div className="mx-auto container py-8">
-          <div className="mb-8 flex items-center justify-between">
-            <div>
-              <Link
-                href="/dashboard/hotel"
-                className="mb-4 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Back to Dashboard
-              </Link>
-              <h1 className="text-3xl font-bold tracking-tight">Menu Items</h1>
-              <p className="text-muted-foreground">Manage your hotel menu items</p>
-            </div>
-            <Link href="/dashboard/hotel/menu/new">
-              <Button>
-                <Plus className="mr-2 h-4 w-4" />
-                Add Item
-              </Button>
-            </Link>
-          </div>
-
-          <div className="grid gap-6">
-            {menuItems && menuItems.length > 0 ? (
-              menuItems.map((item) => (
-                <Card key={item.id}>
-                  <CardHeader>
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <CardTitle>{item.name}</CardTitle>
-                        {item.description && <p className="mt-1 text-sm text-muted-foreground">{item.description}</p>}
-                      </div>
-                      <span className="text-2xl font-bold">${item.price.toFixed(2)}</span>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    <div className="flex gap-2">
-                      <Link href={`/dashboard/hotel/menu/${item.id}/edit`}>
-                        <Button variant="outline" size="sm">
-                          Edit
-                        </Button>
-                      </Link>
-                      <Button variant="destructive" size="sm">
-                        Delete
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))
-            ) : (
-              <Card>
-                <CardContent className="py-12 text-center">
-                  <p className="text-muted-foreground">No menu items yet. Create your first item to get started.</p>
-                  <Link href="/dashboard/hotel/menu/new" className="mt-4 inline-block">
-                    <Button>
-                      <Plus className="mr-2 h-4 w-4" />
-                      Add First Item
-                    </Button>
-                  </Link>
-                </CardContent>
-              </Card>
-            )}
-          </div>
+      <main className="flex-1 pb-16">
+        <div className="container py-8 sm:py-10">
+          <HotelDashboardManager
+            profile={profile}
+            hotelMenu={hotelMenu}
+            categories={categories || []}
+            menuItems={menuItems || []}
+            latestOrder={latestOrder}
+            initialTab="items"
+          />
         </div>
       </main>
     </div>

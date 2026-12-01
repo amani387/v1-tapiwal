@@ -151,6 +151,7 @@ export interface Employee {
   bio?: string
   profile_image_url?: string
   unique_id: string
+  card_quantity?: number
   is_active: boolean
   created_at: string
   updated_at: string

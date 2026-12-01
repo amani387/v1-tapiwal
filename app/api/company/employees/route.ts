@@ -11,6 +11,48 @@ function generateTapId(): string {
   return result
 }
 
+async function syncCompanyCardTotal(adminClient: any, company: any, userEmail: string | undefined) {
+  const { data: allEmployees } = await adminClient
+    .from("employees")
+    .select("card_quantity")
+    .eq("company_id", company.id)
+
+  const totalAllocated = (allEmployees || []).reduce(
+    (sum: number, emp: any) => sum + (Number(emp.card_quantity) || 1),
+    0,
+  )
+
+  const currentLimit = Number(company.card_limit) || 0
+  if (totalAllocated > currentLimit) {
+    await adminClient
+      .from("companies")
+      .update({ card_limit: totalAllocated, updated_at: new Date().toISOString() })
+      .eq("id", company.id)
+
+    let linkedOrderId = company.order_id
+    if (!linkedOrderId && userEmail) {
+      const { data: ord } = await adminClient
+        .from("orders")
+        .select("id, status")
+        .eq("order_type", "company")
+        .ilike("email", userEmail)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (ord && !["shipped", "delivered", "completed"].includes(ord.status)) {
+        linkedOrderId = ord.id
+      }
+    }
+
+    if (linkedOrderId) {
+      await adminClient
+        .from("orders")
+        .update({ number_of_cards: totalAllocated, updated_at: new Date().toISOString() })
+        .eq("id", linkedOrderId)
+    }
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const supabase = await createClient()
@@ -23,12 +65,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const { companyId, fullName, email, phone, title, bio } = await request.json()
+    const { companyId, fullName, email, phone, title, bio, cardQuantity } = await request.json()
 
     if (!companyId || !fullName || !email) {
       return NextResponse.json({ error: "Company ID, full name, and email are required" }, { status: 400 })
     }
 
+    const parsedCardQty = Math.max(1, Math.min(500, Number(cardQuantity) || 1))
     const adminClient = createAdminClient()
 
     const { data: company, error: companyError } = await adminClient
@@ -39,22 +82,6 @@ export async function POST(request: NextRequest) {
 
     if (companyError || !company || company.admin_user_id !== user.id) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-    }
-
-    // Check card quota if card_limit is configured
-    const { count: currentCount } = await adminClient
-      .from("employees")
-      .select("*", { count: "exact", head: true })
-      .eq("company_id", companyId)
-
-    const limit = company.card_limit
-    if (typeof limit === "number" && limit > 0 && (currentCount || 0) >= limit) {
-      return NextResponse.json(
-        {
-          error: `Card limit reached (${limit} cards). Increase your card quantity or edit an existing team member.`,
-        },
-        { status: 400 },
-      )
     }
 
     const uniqueId = generateTapId()
@@ -69,14 +96,36 @@ export async function POST(request: NextRequest) {
         title: title ? String(title).trim() : null,
         bio: bio ? String(bio).trim() : null,
         unique_id: uniqueId,
+        card_quantity: parsedCardQty,
         is_active: true,
       })
       .select("*")
       .single()
 
     if (insertError) {
-      return NextResponse.json({ error: insertError.message }, { status: 500 })
+      // Fallback if 015 migration hasn't added card_quantity yet
+      const { data: fallbackCreated, error: fallbackError } = await adminClient
+        .from("employees")
+        .insert({
+          company_id: companyId,
+          full_name: String(fullName).trim(),
+          email: String(email).trim(),
+          phone: phone ? String(phone).trim() : null,
+          title: title ? String(title).trim() : null,
+          bio: bio ? String(bio).trim() : null,
+          unique_id: uniqueId,
+          is_active: true,
+        })
+        .select("*")
+        .single()
+
+      if (fallbackError) {
+        return NextResponse.json({ error: fallbackError.message }, { status: 500 })
+      }
+      return NextResponse.json({ success: true, employee: fallbackCreated })
     }
+
+    await syncCompanyCardTotal(adminClient, company, user.email)
 
     return NextResponse.json({ success: true, employee: created })
   } catch (error) {

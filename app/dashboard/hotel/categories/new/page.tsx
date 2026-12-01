@@ -68,16 +68,18 @@ export default function NewCategoryPage() {
     }
 
     try {
-      const supabase = createClient()
-      const { error } = await supabase.from("menu_categories").insert({
-        name,
-        description,
-        menu_id: hotelMenu?.id,
-      }) 
+      const response = await fetch("/api/hotel/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, description }),
+      })
 
-      if (error) throw error
+      const data = await response.json()
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Failed to create category")
+      }
 
-      router.push("/dashboard/hotel/menu")
+      router.push("/dashboard/hotel/categories")
     } catch (err: any) {
       setError(err.message || "Failed to create category")
     } finally {

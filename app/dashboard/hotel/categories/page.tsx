@@ -1,10 +1,8 @@
 import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
+import { createAdminClient } from "@/lib/supabase/admin"
 import { DashboardHeader } from "@/components/dashboard/dashboard-header"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import Link from "next/link"
-import { Plus, ArrowLeft } from "lucide-react"
+import { HotelDashboardManager } from "@/components/dashboard/hotel-dashboard-manager"
 
 export default async function HotelCategoriesPage() {
   const supabase = await createClient()
@@ -24,80 +22,42 @@ export default async function HotelCategoriesPage() {
     redirect("/dashboard")
   }
 
-  const { data: hotelMenu } = await supabase.from("hotel_menus").select("*").eq("user_id", user.id).single()
+  const adminClient = createAdminClient()
+  const { data: hotelMenu } = await adminClient.from("hotel_menus").select("*").eq("user_id", user.id).maybeSingle()
 
-  const { data: categories } = await supabase
+  const { data: categories } = await adminClient
     .from("menu_categories")
     .select("*")
     .eq("menu_id", hotelMenu?.id || "")
     .order("display_order", { ascending: true })
 
+  const categoryIds = (categories || []).map((c) => c.id)
+  const { data: menuItems } =
+    categoryIds.length > 0
+      ? await adminClient.from("menu_items").select("*").in("category_id", categoryIds)
+      : { data: [] }
+
+  const { data: matchedOrders } = await adminClient
+    .from("orders")
+    .select("*")
+    .ilike("email", user.email || profile?.email || "")
+    .order("created_at", { ascending: false })
+    .limit(1)
+  const latestOrder = matchedOrders && matchedOrders.length > 0 ? matchedOrders[0] : null
+
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col bg-muted/20">
       <DashboardHeader user={profile} />
-
-      <main className="flex-1 bg-muted/30">
-        <div className="mx-auto container py-8">
-          <div className="mb-8 flex items-center justify-between">
-            <div>
-              <Link
-                href="/dashboard/hotel"
-                className="mb-4 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                Back to Dashboard
-              </Link>
-              <h1 className="text-3xl font-bold tracking-tight">Menu Categories</h1>
-              <p className="text-muted-foreground">Organize your menu by categories</p>
-            </div>
-            <Link href="/dashboard/hotel/categories/new">
-              <Button>
-                <Plus className="mr-2 h-4 w-4" />
-                Add Category
-              </Button>
-            </Link>
-          </div>
-
-          <div className="grid gap-6">
-            {categories && categories.length > 0 ? (
-              categories.map((category) => (
-                <Card key={category.id}>
-                  <CardHeader>
-                    <CardTitle>{category.name}</CardTitle>
-                    {category.description && (
-                      <p className="mt-1 text-sm text-muted-foreground">{category.description}</p>
-                    )}
-                  </CardHeader>
-                  <CardContent>
-                    <div className="flex gap-2">
-                      <Link href={`/dashboard/hotel/categories/${category.id}/edit`}>
-                        <Button variant="outline" size="sm">
-                          Edit
-                        </Button>
-                      </Link>
-                      <Button variant="destructive" size="sm">
-                        Delete
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))
-            ) : (
-              <Card>
-                <CardContent className="py-12 text-center">
-                  <p className="text-muted-foreground">
-                    No categories yet. Create your first category to organize your menu.
-                  </p>
-                  <Link href="/dashboard/hotel/categories/new" className="mt-4 inline-block">
-                    <Button>
-                      <Plus className="mr-2 h-4 w-4" />
-                      Add First Category
-                    </Button>
-                  </Link>
-                </CardContent>
-              </Card>
-            )}
-          </div>
+      <main className="flex-1 pb-16">
+        <div className="container py-8 sm:py-10">
+          <HotelDashboardManager
+            profile={profile}
+            hotelMenu={hotelMenu}
+            categories={categories || []}
+            menuItems={menuItems || []}
+            latestOrder={latestOrder}
+            initialTab="categories"
+          />
         </div>
       </main>
     </div>

@@ -94,6 +94,7 @@ export function CompanyTeamManager({
     phone: "",
     title: "",
     bio: "",
+    cardQuantity: 1,
   })
 
   const filteredEmployees = employees.filter(
@@ -156,6 +157,7 @@ export function CompanyTeamManager({
       phone: "",
       title: "",
       bio: "",
+      cardQuantity: 1,
     })
     setIsDialogOpen(true)
   }
@@ -168,6 +170,7 @@ export function CompanyTeamManager({
       phone: emp.phone || "",
       title: emp.title || "",
       bio: emp.bio || "",
+      cardQuantity: emp.card_quantity || 1,
     })
     setIsDialogOpen(true)
   }
@@ -257,6 +260,8 @@ export function CompanyTeamManager({
   }
 
   const activeCount = employees.filter((e) => e.is_active).length
+  const totalAllocatedCards = employees.reduce((sum, emp) => sum + (emp.card_quantity || 1), 0)
+  const effectiveCardCount = cardMode === "shared" ? cardLimit : Math.max(cardLimit, totalAllocatedCards)
 
   return (
     <div className="space-y-6">
@@ -275,7 +280,7 @@ export function CompanyTeamManager({
           <CardContent>
             <div className="text-xl font-bold tracking-tight text-foreground truncate">{company.name}</div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              {cardMode === "shared" ? `Shared Card × ${cardLimit}` : `Team Package (${cardLimit} cards)`}
+              {cardMode === "shared" ? `Shared Card × ${cardLimit}` : `Team Package (${effectiveCardCount} cards)`}
             </p>
           </CardContent>
         </Card>
@@ -283,18 +288,18 @@ export function CompanyTeamManager({
         <Card className="border-border/60 shadow-xs">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-              {cardMode === "shared" ? "Physical Cards" : "Configured Profiles"}
+              {cardMode === "shared" ? "Physical Cards" : "Cards Allocated"}
             </CardTitle>
             <CreditCard className="h-4 w-4 text-primary" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold tracking-tight text-foreground">
-              {cardMode === "shared" ? cardLimit : `${employees.length} / ${cardLimit}`}
+              {cardMode === "shared" ? cardLimit : `${totalAllocatedCards} / ${effectiveCardCount}`}
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
               {cardMode === "shared"
                 ? "All linked to one company profile"
-                : "Individual digital NFC identities"}
+                : `${employees.length} unique profile${employees.length === 1 ? "" : "s"}`}
             </p>
           </CardContent>
         </Card>
@@ -489,7 +494,7 @@ export function CompanyTeamManager({
               <div>
                 <CardTitle className="text-xl font-bold">Team Member Cards</CardTitle>
                 <CardDescription>
-                  Create, edit, and monitor NFC digital cards for each staff member ({employees.length} of {cardLimit} configured)
+                  Create, edit, and assign how many physical NFC cards each team member needs ({totalAllocatedCards} total physical cards across {employees.length} profiles)
                 </CardDescription>
               </div>
 
@@ -497,7 +502,6 @@ export function CompanyTeamManager({
                 <DialogTrigger asChild>
                   <Button
                     onClick={openAddDialog}
-                    disabled={employees.length >= cardLimit}
                     className="gap-2 font-semibold shadow-xs"
                   >
                     <Plus className="h-4 w-4" /> Add Team Member
@@ -560,15 +564,35 @@ export function CompanyTeamManager({
                       </div>
                     </div>
 
-                    <div className="grid gap-2">
-                      <Label htmlFor="empBio">Short Bio (Optional)</Label>
-                      <Textarea
-                        id="empBio"
-                        placeholder="Brief professional introduction..."
-                        rows={2}
-                        value={formData.bio}
-                        onChange={(e) => setFormData({ ...formData, bio: e.target.value })}
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="grid gap-2">
+                        <Label htmlFor="empCardQuantity">Physical Cards for This Person *</Label>
+                        <Input
+                          id="empCardQuantity"
+                          type="number"
+                          min={1}
+                          max={500}
+                          required
+                          value={formData.cardQuantity}
+                          onChange={(e) =>
+                            setFormData({ ...formData, cardQuantity: Math.max(1, Number(e.target.value) || 1) })
+                          }
+                        />
+                        <p className="text-[11px] text-muted-foreground">
+                          All {formData.cardQuantity} card{formData.cardQuantity > 1 ? "s" : ""} will share this person&apos;s profile.
+                        </p>
+                      </div>
+
+                      <div className="grid gap-2">
+                        <Label htmlFor="empBio">Short Bio (Optional)</Label>
+                        <Textarea
+                          id="empBio"
+                          placeholder="Brief professional introduction..."
+                          rows={2}
+                          value={formData.bio}
+                          onChange={(e) => setFormData({ ...formData, bio: e.target.value })}
+                        />
+                      </div>
                     </div>
 
                     <DialogFooter className="pt-2">
@@ -625,6 +649,7 @@ export function CompanyTeamManager({
                       <TableHead className="font-semibold">Team Member</TableHead>
                       <TableHead className="font-semibold">Job Title</TableHead>
                       <TableHead className="font-semibold">Tap ID</TableHead>
+                      <TableHead className="font-semibold">Cards</TableHead>
                       <TableHead className="font-semibold">Status</TableHead>
                       <TableHead className="font-semibold">Issued</TableHead>
                       <TableHead className="text-right font-semibold">Actions</TableHead>
@@ -633,7 +658,7 @@ export function CompanyTeamManager({
                   <TableBody>
                     {paginatedEmployees.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={6} className="h-32 text-center text-muted-foreground">
+                        <TableCell colSpan={7} className="h-32 text-center text-muted-foreground">
                           {employees.length === 0
                             ? "No team cards issued yet. Click 'Add Team Member' to create your first employee card."
                             : "No team members found matching your search."}
@@ -655,6 +680,11 @@ export function CompanyTeamManager({
                             <code className="rounded-md bg-muted px-2 py-0.5 text-xs font-mono font-medium text-foreground">
                               {emp.unique_id}
                             </code>
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="secondary" className="font-mono text-xs">
+                              {emp.card_quantity || 1} card{(emp.card_quantity || 1) > 1 ? "s" : ""}
+                            </Badge>
                           </TableCell>
                           <TableCell>
                             {emp.is_active ? (
