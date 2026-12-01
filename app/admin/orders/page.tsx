@@ -1,7 +1,10 @@
 import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
+import { createAdminClient } from "@/lib/supabase/admin"
+import { isPlatformAdmin, getDefaultHomeRoute } from "@/lib/auth-helpers"
 import { DashboardHeader } from "@/components/dashboard/dashboard-header"
 import { OrdersTable } from "@/components/admin/orders-table"
+import type { Order } from "@/lib/types"
 
 export default async function AdminOrdersPage() {
   const supabase = await createClient()
@@ -17,32 +20,60 @@ export default async function AdminOrdersPage() {
 
   const { data: profile } = await supabase.from("users").select("*").eq("id", user.id).single()
 
-  // Only allow super_admin and admin roles to access orders
-  if (profile?.role !== "super_admin" && profile?.role !== "admin") {
-    redirect("/dashboard")
+  // Only allow platform staff (admin / super_admin), never business customers
+  if (!isPlatformAdmin(profile)) {
+    redirect(getDefaultHomeRoute(profile))
   }
 
-  // Fetch all orders
-const { data: orders, error: ordersError } = await supabase
-  .from("orders")
-  .select("*")
-  .order("created_at", { ascending: false })
+  const adminClient = createAdminClient()
 
-console.log("orders:", orders)
-console.log("ordersError:", ordersError)
+  // Fetch all orders and linked invitations
+  const [{ data: orders }, { data: invitations }] = await Promise.all([
+    adminClient.from("orders").select("*").order("created_at", { ascending: false }),
+    adminClient.from("invitations").select("id, code, order_id, used, expires_at, created_at").order("created_at", { ascending: false }),
+  ])
+
+  const inviteByOrderId = new Map<string, any>()
+  for (const inv of invitations || []) {
+    if (inv.order_id && !inviteByOrderId.has(inv.order_id)) {
+      inviteByOrderId.set(inv.order_id, inv)
+    }
+  }
+
+  const enrichedOrders: Order[] = (orders || []).map((order: any) => {
+    const latestInvite = inviteByOrderId.get(order.id) || null
+    let effectiveStatus = order.status
+    if (order.status === "pending" && latestInvite) {
+      effectiveStatus = latestInvite.used ? "configuring" : "invitation_sent"
+    }
+    return {
+      ...order,
+      status: effectiveStatus,
+      latest_invitation: latestInvite
+        ? {
+            id: latestInvite.id,
+            code: latestInvite.code,
+            used: latestInvite.used,
+            expires_at: latestInvite.expires_at,
+          }
+        : null,
+    }
+  })
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-screen flex-col bg-muted/20">
       <DashboardHeader user={profile} />
 
-      <main className="flex-1 bg-muted/30">
-        <div className="container mx-auto py-8">
+      <main className="flex-1 pb-16">
+        <div className="container py-8 sm:py-10">
           <div className="mb-8">
-            <h1 className="text-3xl font-bold tracking-tight">Order Management</h1>
-            <p className="text-muted-foreground">Review orders and send invitation links to customers</p>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">Order & Shipment Management</h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              Generate onboarding invitations, monitor card configurations, and update printing &amp; shipment tracking.
+            </p>
           </div>
 
-          <OrdersTable orders={orders || []} />
+          <OrdersTable orders={enrichedOrders} />
         </div>
       </main>
     </div>

@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
+import { createAdminClient } from "@/lib/supabase/admin"
 import { DashboardHeader } from "@/components/dashboard/dashboard-header"
+import { OrderShipmentTracker } from "@/components/dashboard/order-shipment-tracker"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import Link from "next/link"
@@ -35,6 +37,15 @@ export default async function HotelDashboardPage() {
     .from("menu_items")
     .select("*")
     .in("category_id", categories?.map((c) => c.id) || [])
+
+  const adminClient = createAdminClient()
+  const { data: matchedOrders } = await adminClient
+    .from("orders")
+    .select("*")
+    .ilike("email", user.email || profile?.email || "")
+    .order("created_at", { ascending: false })
+    .limit(1)
+  const latestOrder = matchedOrders && matchedOrders.length > 0 ? matchedOrders[0] : null
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -78,6 +89,12 @@ export default async function HotelDashboardPage() {
               </CardContent>
             </Card>
           </div>
+
+          {latestOrder && (
+            <div className="mt-8">
+              <OrderShipmentTracker order={latestOrder} />
+            </div>
+          )}
 
           <div className="mt-8 grid gap-4 md:grid-cols-2">
             <Link href="/dashboard/hotel/menu">

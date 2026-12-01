@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
+import { isPlatformAdmin, isPlatformSuperAdmin, getDefaultHomeRoute } from "@/lib/auth-helpers"
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({
@@ -49,16 +50,20 @@ export async function updateSession(request: NextRequest) {
     }
 
     // Check if user is super admin
-    const { data: profile } = await supabase.from("users").select("role").eq("id", user.id).single()
+    const { data: profile } = await supabase
+      .from("users")
+      .select("role, account_type")
+      .eq("id", user.id)
+      .single()
 
-    if (profile?.role !== "super_admin") {
+    if (!isPlatformSuperAdmin(profile)) {
       const url = request.nextUrl.clone()
-      url.pathname = "/dashboard"
+      url.pathname = getDefaultHomeRoute(profile)
       return NextResponse.redirect(url)
     }
   }
 
-  // Check if user is trying to access admin routes
+  // Check if user is trying to access admin routes (platform staff only)
   if (request.nextUrl.pathname.startsWith("/admin")) {
     if (!user) {
       const url = request.nextUrl.clone()
@@ -66,11 +71,15 @@ export async function updateSession(request: NextRequest) {
       return NextResponse.redirect(url)
     }
 
-    const { data: profile } = await supabase.from("users").select("role").eq("id", user.id).single()
+    const { data: profile } = await supabase
+      .from("users")
+      .select("role, account_type")
+      .eq("id", user.id)
+      .single()
 
-    if (profile?.role !== "admin" && profile?.role !== "super_admin") {
+    if (!isPlatformAdmin(profile)) {
       const url = request.nextUrl.clone()
-      url.pathname = "/dashboard"
+      url.pathname = getDefaultHomeRoute(profile)
       return NextResponse.redirect(url)
     }
   }
@@ -82,13 +91,23 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url)
   }
 
-  // Redirect authenticated users away from auth pages
+  // Redirect authenticated users away from auth pages (except /auth/sign-up with ?invite= so invitees can switch/accept)
+  const isInviteSignUp =
+    request.nextUrl.pathname.startsWith("/auth/sign-up") && request.nextUrl.searchParams.has("invite")
+
   if (
     user &&
+    !isInviteSignUp &&
     (request.nextUrl.pathname.startsWith("/auth/login") || request.nextUrl.pathname.startsWith("/auth/sign-up"))
   ) {
+    const { data: profile } = await supabase
+      .from("users")
+      .select("role, account_type")
+      .eq("id", user.id)
+      .single()
+
     const url = request.nextUrl.clone()
-    url.pathname = "/dashboard"
+    url.pathname = getDefaultHomeRoute(profile)
     return NextResponse.redirect(url)
   }
 

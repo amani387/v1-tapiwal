@@ -62,8 +62,31 @@ export type SocialPlatform =
   | "telegram"
   | "other"
 
+export type OrderStatus =
+  | "pending"
+  | "invitation_sent"
+  | "contacted"
+  | "paid"
+  | "configuring"
+  | "ready_to_print"
+  | "printing"
+  | "shipped"
+  | "delivered"
+  | "completed"
+  | "cancelled"
+
+export type CompanyCardMode = "shared" | "individual"
+
+export interface OrderInvitationSummary {
+  id: string
+  code: string
+  used: boolean
+  expires_at: string
+}
+
 export interface Order {
   id: string
+  user_id?: string | null
   order_type: "individual" | "company" | "hotel"
   full_name: string
   email: string
@@ -71,10 +94,17 @@ export interface Order {
   company_name?: string
   number_of_cards: number
   quantity?: number
+  card_mode?: CompanyCardMode | null
+  tracking_number?: string | null
+  carrier?: string | null
+  shipping_address?: string | null
+  shipped_at?: string | null
+  delivered_at?: string | null
   message?: string
-  status: "pending" | "contacted" | "paid" | "completed" | "cancelled" | "invitation_sent"
+  status: OrderStatus
   created_at: string
   updated_at: string
+  latest_invitation?: OrderInvitationSummary | null
 }
 
 export interface Invitation {
@@ -101,6 +131,10 @@ export interface Company {
   phone?: string
   email?: string
   admin_user_id: string
+  card_mode?: CompanyCardMode
+  card_limit?: number
+  order_id?: string | null
+  configuration_submitted?: boolean
   is_active: boolean
   created_at: string
   updated_at: string

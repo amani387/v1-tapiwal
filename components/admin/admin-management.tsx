@@ -27,7 +27,9 @@ export function AdminManagement({ admins, allUsers }: AdminManagementProps) {
   const [loading, setLoading] = useState(false)
   const [open, setOpen] = useState(false)
 
-  const regularUsers = allUsers.filter((u) => u.role === "user")
+  const regularUsers = allUsers.filter(
+    (u) => u.role === "user" && u.account_type !== "company" && u.account_type !== "hotel",
+  )
 
   const handlePromoteToAdmin = async () => {
     if (!selectedUserId) return

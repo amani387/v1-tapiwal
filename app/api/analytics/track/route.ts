@@ -3,7 +3,7 @@ import { trackProfileView } from "@/lib/analytics"
 
 export async function POST(request: NextRequest) {
   try {
-    const { userId } = await request.json()
+    const { userId, employeeId } = await request.json()
 
     if (!userId) {
       return NextResponse.json({ error: "User ID is required" }, { status: 400 })
@@ -13,6 +13,7 @@ export async function POST(request: NextRequest) {
       ip: request.headers.get("x-forwarded-for") || request.headers.get("x-real-ip") || undefined,
       userAgent: request.headers.get("user-agent") || undefined,
       referrer: request.headers.get("referer") || undefined,
+      employeeId: employeeId || undefined,
     }
 
     await trackProfileView(userId, viewerData)

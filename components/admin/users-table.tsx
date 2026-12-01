@@ -24,6 +24,7 @@ import {
   Crown,
   Building2,
   User as UserIcon,
+  UtensilsCrossed,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -31,6 +32,7 @@ import {
 } from "lucide-react"
 import Link from "next/link"
 import type { User } from "@/lib/types"
+import { isPlatformSuperAdmin, isPlatformStaffAdmin } from "@/lib/auth-helpers"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
 
@@ -79,25 +81,26 @@ export function UsersTable({ users, isSuperAdmin = false }: UsersTableProps) {
     }
   }
 
-  const handleToggleAdmin = async (userId: string, currentStatus: boolean) => {
+  const handleToggleAdmin = async (userId: string, currentlyAdmin: boolean) => {
     if (!isSuperAdmin) return
     setIsLoading(true)
-    const supabase = createClient()
 
     try {
-      const newRole = !currentStatus ? "admin" : "user"
-      const { error } = await supabase
-        .from("users")
-        .update({
-          is_admin: !currentStatus,
-          role: newRole,
-        })
-        .eq("id", userId)
+      const newRole = currentlyAdmin ? "user" : "admin"
+      const response = await fetch("/api/admin/promote-user", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, role: newRole }),
+      })
 
-      if (error) throw error
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}))
+        throw new Error(err.error || "Failed to update role")
+      }
       router.refresh()
     } catch (err) {
       console.error("Failed to update admin status:", err)
+      alert(err instanceof Error ? err.message : "Failed to update admin role")
     } finally {
       setIsLoading(false)
     }
@@ -163,9 +166,13 @@ export function UsersTable({ users, isSuperAdmin = false }: UsersTableProps) {
                   </TableRow>
                 ) : (
                   paginatedUsers.map((user) => {
-                    const isUserSuperAdmin = user.role === "super_admin"
-                    const isUserAdmin = user.role === "admin"
-                    const canManage = isSuperAdmin ? !isUserSuperAdmin : !isUserSuperAdmin && !isUserAdmin
+                    const isUserSuperAdmin = isPlatformSuperAdmin(user)
+                    const isUserStaffAdmin = isPlatformStaffAdmin(user)
+                    const isBusinessAccount = user.account_type === "company" || user.account_type === "hotel"
+                    const hasLegacyAdminFlag = user.role === "admin" && isBusinessAccount
+                    const canManage = isSuperAdmin
+                      ? !isUserSuperAdmin
+                      : !isUserSuperAdmin && !isUserStaffAdmin
 
                     return (
                       <TableRow key={user.id} className="hover:bg-muted/30 transition-colors">
@@ -191,6 +198,8 @@ export function UsersTable({ users, isSuperAdmin = false }: UsersTableProps) {
                           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground capitalize">
                             {user.account_type === "company" ? (
                               <Building2 className="h-3 w-3" />
+                            ) : user.account_type === "hotel" ? (
+                              <UtensilsCrossed className="h-3 w-3" />
                             ) : (
                               <UserIcon className="h-3 w-3" />
                             )}
@@ -215,9 +224,17 @@ export function UsersTable({ users, isSuperAdmin = false }: UsersTableProps) {
                             <Badge className="bg-amber-600 hover:bg-amber-700 text-white gap-1 text-xs font-semibold">
                               <Crown className="h-3 w-3" /> Super Admin
                             </Badge>
-                          ) : isUserAdmin ? (
+                          ) : isUserStaffAdmin ? (
                             <Badge variant="secondary" className="gap-1 text-xs font-medium">
                               <Shield className="h-3 w-3 text-primary" /> Admin
+                            </Badge>
+                          ) : user.account_type === "company" ? (
+                            <Badge variant="outline" className="text-xs text-muted-foreground">
+                              Company Owner
+                            </Badge>
+                          ) : user.account_type === "hotel" ? (
+                            <Badge variant="outline" className="text-xs text-muted-foreground">
+                              Hotel Owner
                             </Badge>
                           ) : (
                             <Badge variant="outline" className="text-xs text-muted-foreground">
@@ -270,13 +287,13 @@ export function UsersTable({ users, isSuperAdmin = false }: UsersTableProps) {
                                 </DropdownMenuItem>
                               )}
 
-                              {isSuperAdmin && !isUserSuperAdmin && (
+                              {isSuperAdmin && !isUserSuperAdmin && (!isBusinessAccount || hasLegacyAdminFlag) && (
                                 <DropdownMenuItem
-                                  onClick={() => handleToggleAdmin(user.id, user.is_admin)}
+                                  onClick={() => handleToggleAdmin(user.id, isUserStaffAdmin || hasLegacyAdminFlag)}
                                   className="cursor-pointer"
                                 >
                                   <Shield className="mr-2 h-4 w-4" />
-                                  {user.is_admin ? "Demote to User" : "Promote to Admin"}
+                                  {isUserStaffAdmin || hasLegacyAdminFlag ? "Demote to User" : "Promote to Admin"}
                                 </DropdownMenuItem>
                               )}
                             </DropdownMenuContent>

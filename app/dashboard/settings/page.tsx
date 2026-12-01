@@ -2,7 +2,7 @@ import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
 import { DashboardHeader } from "@/components/dashboard/dashboard-header"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
+import { DeactivateAccountButton } from "@/components/dashboard/deactivate-account-button"
 import { AlertCircle } from "lucide-react"
 
 export default async function SettingsPage() {
@@ -65,9 +65,7 @@ export default async function SettingsPage() {
                     <p className="text-sm text-muted-foreground">
                       Deactivating your account will hide your profile from public view. You can reactivate it anytime.
                     </p>
-                    <Button variant="destructive" size="sm">
-                      Deactivate Account
-                    </Button>
+                    <DeactivateAccountButton />
                   </div>
                 </div>
               </CardContent>

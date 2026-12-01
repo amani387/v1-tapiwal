@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Heart, MapPin, Phone, Mail, Search } from "lucide-react"
 import type { User } from "@/lib/types"
 
@@ -20,6 +20,16 @@ export function HotelProfileView({ user, hotelMenu, categories, menuItems, viewe
   const [selectedCategory, setSelectedCategory] = useState<string | null>(categories[0]?.id || null)
   const [favorites, setFavorites] = useState<Set<string>>(new Set())
   const [searchQuery, setSearchQuery] = useState("")
+
+  useEffect(() => {
+    if (user?.id) {
+      fetch("/api/analytics/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: user.id }),
+      }).catch(() => {})
+    }
+  }, [user?.id])
 
   const filteredItems = menuItems
     .filter((item) => !selectedCategory || item.category_id === selectedCategory)

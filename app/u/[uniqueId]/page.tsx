@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
+import { isPlatformSuperAdmin, isPlatformStaffAdmin } from "@/lib/auth-helpers"
 import { PublicProfileView } from "@/components/public-profile/public-profile-view"
 import { HotelProfileView } from "@/components/public-profile/hotel-profile-view"
 
@@ -56,6 +57,8 @@ export default async function PublicProfilePage({ params }: PageProps) {
   // 1. Fetch user profile from users
   let profileRecord: any = null
   let isFromEmployees = false
+  let companyAdminUserId: string | null = null
+  let employeeRecordId: string | undefined = undefined
 
   const { data: user } = await supabase
     .from("users")
@@ -70,18 +73,21 @@ export default async function PublicProfilePage({ params }: PageProps) {
     // 2. Fetch from employees table with company details
     const { data: employee } = await supabase
       .from("employees")
-      .select("*, companies(name, website, logo_url)")
+      .select("*, companies(name, website, logo_url, admin_user_id)")
       .eq("unique_id", uniqueId)
       .eq("is_active", true)
       .single()
 
     if (employee) {
       isFromEmployees = true
+      employeeRecordId = employee.id
+      companyAdminUserId = (employee.companies as any)?.admin_user_id || null
       const companyName = (employee.companies as any)?.name || null
       const companyWebsite = (employee.companies as any)?.website || null
 
       profileRecord = {
         id: employee.id,
+        user_id: employee.user_id,
         unique_id: employee.unique_id,
         full_name: employee.full_name,
         email: employee.email,
@@ -108,7 +114,7 @@ export default async function PublicProfilePage({ params }: PageProps) {
     notFound()
   }
 
-  // Check if viewer is an authenticated admin, super_admin, or owner
+  // Check if viewer is an authenticated platform admin, super_admin, or card/company owner
   const {
     data: { user: authUser },
   } = await supabase.auth.getUser()
@@ -117,15 +123,24 @@ export default async function PublicProfilePage({ params }: PageProps) {
   let isOwner = false
 
   if (authUser) {
-    if (authUser.id === profileRecord.id || authUser.id === profileRecord.user_id) {
+    if (
+      authUser.id === profileRecord.id ||
+      authUser.id === profileRecord.user_id ||
+      (companyAdminUserId && authUser.id === companyAdminUserId)
+    ) {
       isOwner = true
     }
     const { data: viewerData } = await supabase
       .from("users")
-      .select("role")
+      .select("role, account_type")
       .eq("id", authUser.id)
       .single()
-    viewerRole = viewerData?.role || null
+
+    if (isPlatformSuperAdmin(viewerData)) {
+      viewerRole = "super_admin"
+    } else if (isPlatformStaffAdmin(viewerData)) {
+      viewerRole = "admin"
+    }
   }
 
   if (profileRecord.account_type === "hotel" && !isFromEmployees) {
@@ -183,6 +198,8 @@ export default async function PublicProfilePage({ params }: PageProps) {
       socialLinks={socialLinks}
       viewerRole={viewerRole}
       isOwner={isOwner}
+      analyticsUserId={isFromEmployees ? companyAdminUserId || undefined : profileRecord.id}
+      employeeId={employeeRecordId}
     />
   )
 }

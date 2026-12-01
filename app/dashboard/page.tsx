@@ -1,11 +1,13 @@
 import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
+import { createAdminClient } from "@/lib/supabase/admin"
 import { DashboardHeader } from "@/components/dashboard/dashboard-header"
 import { ProfileCard } from "@/components/dashboard/profile-card"
 import { QuickStats } from "@/components/dashboard/quick-stats"
 import { SocialLinksManager } from "@/components/dashboard/social-links-manager"
 import { ProfileEditor } from "@/components/dashboard/profile-editor"
 import { CompanyTeamManager } from "@/components/dashboard/company-team-manager"
+import { OrderShipmentTracker } from "@/components/dashboard/order-shipment-tracker"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
 import { User, Building2, Users } from "lucide-react"
@@ -45,25 +47,84 @@ export default async function DashboardPage() {
     return data?.reduce((sum, day) => sum + (day.unique_visitors || 0), 0) || 0
   }
 
-  // If corporate account, load company and employee records
+  const adminClient = createAdminClient()
+
+  // Fetch user's latest card order for shipment tracking & quota
+  let latestOrder: any = null
+  const { data: matchedOrders } = await adminClient
+    .from("orders")
+    .select("*")
+    .ilike("email", user.email || profile?.email || "")
+    .order("created_at", { ascending: false })
+    .limit(1)
+
+  if (matchedOrders && matchedOrders.length > 0) {
+    latestOrder = matchedOrders[0]
+  }
+
+  // If corporate account, load (or auto-provision missing) company and employee records
   const isCompany = profile?.account_type === "company"
   let companyData: any = null
   let employeesData: any[] = []
 
   if (isCompany) {
-    const { data: company } = await supabase
+    const { data: existingCompany } = await adminClient
       .from("companies")
       .select("*")
       .eq("admin_user_id", user.id)
-      .single()
+      .maybeSingle()
 
-    companyData = company
+    if (existingCompany) {
+      companyData = existingCompany
+    } else {
+      // Auto-provision missing company row (e.g., if pre-fix RLS blocked signup insert)
+      const fallbackName =
+        profile?.company ||
+        latestOrder?.company_name ||
+        `${profile?.full_name || "Organization"}`
+      const fallbackLimit = latestOrder?.number_of_cards || 5
 
-    if (company?.id) {
-      const { data: employees } = await supabase
+      const { data: createdCompany, error: createErr } = await adminClient
+        .from("companies")
+        .insert({
+          name: fallbackName,
+          admin_user_id: user.id,
+          email: profile?.email || user.email,
+          phone: profile?.phone || latestOrder?.phone || null,
+          is_active: true,
+          card_mode: "individual",
+          card_limit: fallbackLimit,
+          order_id: latestOrder?.id || null,
+        })
+        .select("*")
+        .maybeSingle()
+
+      if (!createErr && createdCompany) {
+        companyData = createdCompany
+      } else {
+        const { data: minimalCompany } = await adminClient
+          .from("companies")
+          .insert({
+            name: fallbackName,
+            admin_user_id: user.id,
+            email: profile?.email || user.email,
+            is_active: true,
+          })
+          .select("*")
+          .maybeSingle()
+        companyData = minimalCompany
+      }
+
+      if (companyData?.id) {
+        await adminClient.from("users").update({ company_id: companyData.id }).eq("id", user.id)
+      }
+    }
+
+    if (companyData?.id) {
+      const { data: employees } = await adminClient
         .from("employees")
         .select("*")
-        .eq("company_id", company.id)
+        .eq("company_id", companyData.id)
         .order("created_at", { ascending: false })
 
       employeesData = employees || []
@@ -118,7 +179,12 @@ export default async function DashboardPage() {
               </TabsList>
 
               <TabsContent value="company-team" className="space-y-6 focus-visible:outline-none">
-                <CompanyTeamManager company={companyData} employees={employeesData} />
+                <CompanyTeamManager
+                  company={companyData}
+                  employees={employeesData}
+                  companyProfile={profile}
+                  latestOrder={latestOrder}
+                />
               </TabsContent>
 
               <TabsContent value="primary-card" className="space-y-6 focus-visible:outline-none">
@@ -144,6 +210,7 @@ export default async function DashboardPage() {
               {/* Right Column - Stats and Management */}
               <div className="space-y-6 lg:col-span-2 min-w-0">
                 <QuickStats totalTaps={totalTaps} totalVisitors={totalVisitors} uniqueId={profile?.unique_id || ""} />
+                {latestOrder && <OrderShipmentTracker order={latestOrder} />}
                 <ProfileEditor profile={profile} />
                 <SocialLinksManager socialLinks={socialLinks || []} userId={user.id} />
               </div>

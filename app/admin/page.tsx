@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
+import { createAdminClient } from "@/lib/supabase/admin"
+import { isPlatformAdmin, isPlatformSuperAdmin, getDefaultHomeRoute } from "@/lib/auth-helpers"
 import { DashboardHeader } from "@/components/dashboard/dashboard-header"
 import { AdminStats } from "@/components/admin/admin-stats"
 import { UsersTable } from "@/components/admin/users-table"
@@ -22,17 +24,18 @@ export default async function AdminPage() {
 
   const { data: profile } = await supabase.from("users").select("*").eq("id", user.id).single()
 
-  if (profile?.role !== "admin" && profile?.role !== "super_admin") {
-    redirect("/dashboard")
+  if (!isPlatformAdmin(profile)) {
+    redirect(getDefaultHomeRoute(profile))
   }
 
-  const isSuperAdmin = profile?.role === "super_admin"
+  const isSuperAdmin = isPlatformSuperAdmin(profile)
+  const adminClient = createAdminClient()
 
   // Fetch all users
-  const { data: users } = await supabase.from("users").select("*").order("created_at", { ascending: false })
+  const { data: users } = await adminClient.from("users").select("*").order("created_at", { ascending: false })
 
   // Fetch platform-wide analytics
-  const { data: allAnalytics } = await supabase.from("analytics").select("tap_count, unique_visitors")
+  const { data: allAnalytics } = await adminClient.from("analytics").select("tap_count, unique_visitors")
 
   const totalUsers = users?.length || 0
   const activeUsers = users?.filter((u) => u.is_active).length || 0

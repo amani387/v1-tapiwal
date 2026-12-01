@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
+import { createAdminClient } from "@/lib/supabase/admin"
+import { isPlatformSuperAdmin, isPlatformAdmin, isPlatformStaffAdmin, getDefaultHomeRoute } from "@/lib/auth-helpers"
 import { DashboardHeader } from "@/components/dashboard/dashboard-header"
 import { AdminStats } from "@/components/admin/admin-stats"
 import { AdminManagement } from "@/components/admin/admin-management"
@@ -25,26 +27,24 @@ export default async function SuperAdminPage() {
   // Check if user is super admin
   const { data: profile } = await supabase.from("users").select("*").eq("id", user.id).single()
 
-  if (profile?.role !== "super_admin") {
-    redirect("/dashboard")
+  if (!isPlatformSuperAdmin(profile)) {
+    redirect(getDefaultHomeRoute(profile))
   }
 
-  // Fetch all users
-  const { data: users } = await supabase.from("users").select("*").order("created_at", { ascending: false })
+  const adminClient = createAdminClient()
 
-  // Fetch all admins
-  const { data: admins } = await supabase
-    .from("users")
-    .select("*")
-    .in("role", ["admin", "super_admin"])
-    .order("created_at", { ascending: false })
+  // Fetch all users
+  const { data: users } = await adminClient.from("users").select("*").order("created_at", { ascending: false })
+
+  // Filter platform staff admins (exclude legacy company/hotel customer accounts)
+  const admins = (users || []).filter((u) => isPlatformAdmin(u))
 
   // Fetch platform-wide analytics
-  const { data: allAnalytics } = await supabase.from("analytics").select("tap_count, unique_visitors")
+  const { data: allAnalytics } = await adminClient.from("analytics").select("tap_count, unique_visitors")
 
   const totalUsers = users?.length || 0
   const activeUsers = users?.filter((u) => u.is_active).length || 0
-  const totalAdmins = admins?.filter((a) => a.role === "admin").length || 0
+  const totalAdmins = admins.filter((a) => isPlatformStaffAdmin(a)).length
   const totalTaps = allAnalytics?.reduce((sum, day) => sum + (day.tap_count || 0), 0) || 0
   const totalVisitors = allAnalytics?.reduce((sum, day) => sum + (day.unique_visitors || 0), 0) || 0
 

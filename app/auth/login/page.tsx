@@ -12,6 +12,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useState, useEffect } from "react"
 import { Zap } from "lucide-react"
+import { getDefaultHomeRoute } from "@/lib/auth-helpers"
 
 export default function LoginPage() {
   const [email, setEmail] = useState("")
@@ -71,19 +72,8 @@ export default function LoginPage() {
         return
       }
 
-      // ✅ Redirect based on role
-      if (profile?.role === "super_admin") {
-        console.log("[v0] Redirecting to super admin dashboard")
-        router.push("/admin/super")
-      } else if (profile?.role === "admin" && profile?.account_type === "hotel") {
-        console.log("[v0] Redirecting to hotel dashboard")
-        router.push("/dashboard/hotel")
-      } else if (profile?.role === "admin") {
-        console.log("Redirecting to admin dashboard", profile?.account_type)
-        router.push("/admin")
-      } else {
-        router.push("/dashboard")
-      }
+      // ✅ Redirect strictly based on platform staff role vs customer account tier
+      router.push(getDefaultHomeRoute(profile))
 
       router.refresh()
     } catch (error: unknown) {

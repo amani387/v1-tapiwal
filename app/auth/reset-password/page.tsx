@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
 import { Label } from "@/components/ui/label"
 import { Zap, CheckCircle2 } from "lucide-react"
+import { getDefaultHomeRoute } from "@/lib/auth-helpers"
 
 export default function ResetPasswordPage() {
   const [password, setPassword] = useState("")
@@ -58,15 +59,7 @@ export default function ResetPasswordPage() {
           .single()
 
         setTimeout(() => {
-          if (profile?.role === "super_admin") {
-            router.push("/admin/super")
-          } else if (profile?.role === "admin" && profile?.account_type === "hotel") {
-            router.push("/dashboard/hotel")
-          } else if (profile?.role === "admin") {
-            router.push("/admin")
-          } else {
-            router.push("/dashboard")
-          }
+          router.push(getDefaultHomeRoute(profile))
           router.refresh()
         }, 1500)
       } else {

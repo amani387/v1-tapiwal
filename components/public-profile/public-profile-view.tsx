@@ -28,21 +28,33 @@ interface PublicProfileViewProps {
   socialLinks: SocialLink[]
   viewerRole?: string | null
   isOwner?: boolean
+  analyticsUserId?: string
+  employeeId?: string
 }
 
-export function PublicProfileView({ user, socialLinks, viewerRole, isOwner }: PublicProfileViewProps) {
+export function PublicProfileView({
+  user,
+  socialLinks,
+  viewerRole,
+  isOwner,
+  analyticsUserId,
+  employeeId,
+}: PublicProfileViewProps) {
   const [isVisible, setIsVisible] = useState(false)
   const [currentTime, setCurrentTime] = useState("")
   const [copiedLink, setCopiedLink] = useState(false)
   const [copiedItem, setCopiedItem] = useState<string | null>(null)
 
   useEffect(() => {
-    // Track profile view
-    fetch("/api/analytics/track", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ userId: user.id }),
-    }).catch(() => {})
+    const targetUserId = analyticsUserId || user.id
+    if (targetUserId) {
+      // Track profile view
+      fetch("/api/analytics/track", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: targetUserId, employeeId }),
+      }).catch(() => {})
+    }
 
     // Set current time for the user's timezone
     const updateTime = () => {
@@ -64,7 +76,7 @@ export function PublicProfileView({ user, socialLinks, viewerRole, isOwner }: Pu
       clearInterval(timer)
       clearTimeout(animationTimer)
     }
-  }, [user.id])
+  }, [user.id, analyticsUserId, employeeId])
 
   const handleSaveContact = async () => {
     const vCard = `BEGIN:VCARD

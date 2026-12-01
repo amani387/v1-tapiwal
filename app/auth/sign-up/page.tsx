@@ -11,7 +11,28 @@ import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
 import { Label } from "@/components/ui/label"
 import { Badge } from "@/components/ui/badge"
-import { Zap, Building2, User, UtensilsCrossed, CheckCircle2, Ticket, AlertCircle } from "lucide-react"
+import { Zap, Building2, User, UtensilsCrossed, CheckCircle2, Ticket, AlertCircle, Lock, LogOut } from "lucide-react"
+
+const ACCOUNT_LEVEL_OPTIONS = [
+  {
+    value: "individual" as const,
+    label: "Individual",
+    description: "Personal digital NFC business card",
+    icon: User,
+  },
+  {
+    value: "company" as const,
+    label: "Company",
+    description: "Corporate organization & team cards",
+    icon: Building2,
+  },
+  {
+    value: "hotel" as const,
+    label: "Hotel / Menu",
+    description: "Hospitality & digital QR/NFC menu",
+    icon: UtensilsCrossed,
+  },
+]
 
 function SignUpForm() {
   const [fullName, setFullName] = useState("")
@@ -24,54 +45,75 @@ function SignUpForm() {
   const [isLoading, setIsLoading] = useState(false)
   const [inviteValid, setInviteValid] = useState<boolean | null>(null)
   const [inviteData, setInviteData] = useState<any>(null)
+  const [activeSessionEmail, setActiveSessionEmail] = useState<string | null>(null)
   const router = useRouter()
   const searchParams = useSearchParams()
   const inviteCode = searchParams.get("invite")
 
-  // Check invitation validity if code is present
+  // Detect if another user is currently signed in when opening an invitation link
+  useEffect(() => {
+    const checkSession = async () => {
+      const supabase = createClient()
+      const { data } = await supabase.auth.getUser()
+      if (data?.user?.email) {
+        setActiveSessionEmail(data.user.email)
+      }
+    }
+    checkSession()
+  }, [])
+
+  const handleSignOutCurrent = async () => {
+    const supabase = createClient()
+    await supabase.auth.signOut()
+    setActiveSessionEmail(null)
+    router.refresh()
+  }
+
+  // Check invitation validity if code is present via server API (reads linked order pre-fill too)
   useEffect(() => {
     if (inviteCode) {
       const validateInvite = async () => {
         try {
-          const supabase = createClient()
-          const { data, error } = await supabase
-            .from("invitations")
-            .select("*")
-            .eq("code", inviteCode.trim())
-            .single()
+          const response = await fetch(`/api/invitations/validate?code=${encodeURIComponent(inviteCode.trim())}`)
+          const result = await response.json()
 
-          if (error || !data) {
+          if (!result.valid || !result.invitation) {
             setInviteValid(false)
-            setError("Invitation code is invalid.")
+            setError(result.error || "Invitation code is invalid.")
             return
           }
 
-          if (data.used) {
-            setInviteValid(false)
-            setError("This invitation code has already been redeemed.")
-            return
-          }
-
-          if (new Date(data.expires_at) < new Date()) {
-            setInviteValid(false)
-            setError("This invitation code has expired.")
-            return
-          }
-
+          const data = result.invitation
           setInviteValid(true)
           setInviteData(data)
           if (data.email) setEmail(data.email)
-          if (data.account_type && ["individual", "company", "hotel"].includes(data.account_type)) {
-            setAccountType(data.account_type as any)
+          if (data.full_name) setFullName((prev) => prev || data.full_name)
+          if (data.company_name) setCompanyName((prev) => prev || data.company_name)
+          const invitedType = typeof data.account_type === "string" ? data.account_type.trim().toLowerCase() : ""
+          if (["individual", "company", "hotel"].includes(invitedType)) {
+            setAccountType(invitedType as "individual" | "company" | "hotel")
           }
         } catch (err) {
           console.error("Error validating invite:", err)
+          setInviteValid(false)
+          setError("Unable to validate invitation link.")
         }
       }
 
       validateInvite()
     }
   }, [inviteCode])
+
+  const invitedAccountType =
+    inviteValid === true && typeof inviteData?.account_type === "string"
+      ? (inviteData.account_type.trim().toLowerCase() as "individual" | "company" | "hotel")
+      : null
+  const isAccountTypeLocked = Boolean(
+    invitedAccountType && ["individual", "company", "hotel"].includes(invitedAccountType)
+  )
+  const effectiveAccountType = isAccountTypeLocked && invitedAccountType ? invitedAccountType : accountType
+  const selectedAccountOption =
+    ACCOUNT_LEVEL_OPTIONS.find((opt) => opt.value === effectiveAccountType) || ACCOUNT_LEVEL_OPTIONS[0]
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -90,7 +132,7 @@ function SignUpForm() {
       return
     }
 
-    if (accountType === "company" && !companyName.trim()) {
+    if (effectiveAccountType === "company" && !companyName.trim()) {
       setError("Please provide a Company Name")
       setIsLoading(false)
       return
@@ -107,8 +149,8 @@ function SignUpForm() {
             process.env.NEXT_PUBLIC_DEV_SUPABASE_REDIRECT_URL || `${window.location.origin}/dashboard`,
           data: {
             full_name: fullName,
-            account_type: accountType,
-            company: accountType === "company" ? companyName : undefined,
+            account_type: effectiveAccountType,
+            company: effectiveAccountType === "company" ? companyName : undefined,
             role: "user",
           },
         },
@@ -118,49 +160,22 @@ function SignUpForm() {
 
       const userId = authData.user?.id
       if (userId) {
-        // 1. If invitation was used, redeem it and link to order
-        if (inviteData?.id) {
-          await supabase
-            .from("invitations")
-            .update({
-              used: true,
-              used_by: userId,
-              used_at: new Date().toISOString(),
-            })
-            .eq("id", inviteData.id)
+        const setupResponse = await fetch("/api/auth/complete-signup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            userId,
+            email,
+            fullName,
+            accountType: effectiveAccountType,
+            companyName: effectiveAccountType === "company" ? companyName : undefined,
+            inviteCode: inviteData?.code || inviteCode || undefined,
+          }),
+        })
 
-          if (inviteData.order_id) {
-            await supabase
-              .from("orders")
-              .update({ status: "completed" })
-              .eq("id", inviteData.order_id)
-          }
-        }
-
-        // 2. If company tier, create company record
-        if (accountType === "company") {
-          await supabase.from("companies").insert({
-            name: companyName,
-            admin_user_id: userId,
-            email: email,
-            is_active: true,
-          })
-
-          await supabase
-            .from("users")
-            .update({ company: companyName })
-            .eq("id", userId)
-        }
-
-        // 3. If hotel tier, create initial menu
-        if (accountType === "hotel") {
-          await supabase.from("hotel_menus").insert([
-            {
-              user_id: userId,
-              hotel_name: `${fullName}'s Hotel Menu`,
-              description: "This is your default menu. Add categories and items to get started.",
-            },
-          ])
+        if (!setupResponse.ok) {
+          const setupErr = await setupResponse.json().catch(() => ({}))
+          throw new Error(setupErr.error || "Failed to initialize account setup")
         }
       }
 
@@ -190,6 +205,25 @@ function SignUpForm() {
             <CardDescription>Get started with your digital NFC business card</CardDescription>
 
             {/* Invitation Code Banner */}
+            {activeSessionEmail && (
+              <div className="pt-2">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200">
+                  <span className="min-w-0 truncate">
+                    Signed in as <strong>{activeSessionEmail}</strong>
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleSignOutCurrent}
+                    className="h-7 shrink-0 gap-1 text-xs border-amber-500/40"
+                  >
+                    <LogOut className="h-3 w-3" />
+                    Sign out
+                  </Button>
+                </div>
+              </div>
+            )}
             {inviteCode && (
               <div className="pt-2">
                 {inviteValid === true ? (
@@ -217,48 +251,54 @@ function SignUpForm() {
                 {/* Account Type Selector */}
                 <div className="grid gap-2">
                   <Label className="text-sm font-semibold">Account Level</Label>
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setAccountType("individual")}
-                      className={`flex flex-col items-center gap-1.5 rounded-xl border-2 p-3 transition-all ${
-                        accountType === "individual"
-                          ? "border-primary bg-primary/10 text-primary font-semibold"
-                          : "border-border hover:border-primary/40 text-muted-foreground"
-                      }`}
-                    >
-                      <User className="h-5 w-5" />
-                      <span className="text-xs">Individual</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAccountType("company")}
-                      className={`flex flex-col items-center gap-1.5 rounded-xl border-2 p-3 transition-all ${
-                        accountType === "company"
-                          ? "border-primary bg-primary/10 text-primary font-semibold"
-                          : "border-border hover:border-primary/40 text-muted-foreground"
-                      }`}
-                    >
-                      <Building2 className="h-5 w-5" />
-                      <span className="text-xs">Company</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAccountType("hotel")}
-                      className={`flex flex-col items-center gap-1.5 rounded-xl border-2 p-3 transition-all ${
-                        accountType === "hotel"
-                          ? "border-primary bg-primary/10 text-primary font-semibold"
-                          : "border-border hover:border-primary/40 text-muted-foreground"
-                      }`}
-                    >
-                      <UtensilsCrossed className="h-5 w-5" />
-                      <span className="text-xs">Hotel / Menu</span>
-                    </button>
-                  </div>
+                  {inviteCode && inviteValid === null ? (
+                    <div className="flex items-center gap-3 rounded-xl border border-border bg-muted/40 p-3.5 text-sm text-muted-foreground">
+                      <Ticket className="h-5 w-5 shrink-0 animate-pulse" />
+                      <span>Loading your invited account level...</span>
+                    </div>
+                  ) : isAccountTypeLocked ? (
+                    <div className="flex items-center justify-between gap-3 rounded-xl border-2 border-primary bg-primary/10 p-3.5 text-primary">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/15">
+                          <selectedAccountOption.icon className="h-5 w-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold leading-tight">{selectedAccountOption.label}</p>
+                          <p className="text-xs text-muted-foreground truncate">{selectedAccountOption.description}</p>
+                        </div>
+                      </div>
+                      <Badge variant="secondary" className="shrink-0 gap-1 text-[11px] font-medium">
+                        <Lock className="h-3 w-3" />
+                        Invited
+                      </Badge>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2">
+                      {ACCOUNT_LEVEL_OPTIONS.map((option) => {
+                        const Icon = option.icon
+                        const isSelected = accountType === option.value
+                        return (
+                          <button
+                            key={option.value}
+                            type="button"
+                            onClick={() => setAccountType(option.value)}
+                            className={`flex flex-col items-center gap-1.5 rounded-xl border-2 p-3 transition-all ${
+                              isSelected
+                                ? "border-primary bg-primary/10 text-primary font-semibold"
+                                : "border-border hover:border-primary/40 text-muted-foreground"
+                            }`}
+                          >
+                            <Icon className="h-5 w-5" />
+                            <span className="text-xs">{option.label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 {/* Company Name if Company Type */}
-                {accountType === "company" && (
+                {effectiveAccountType === "company" && (
                   <div className="grid gap-2 animate-in fade-in duration-300">
                     <Label htmlFor="companyName">Company / Organization Name</Label>
                     <Input

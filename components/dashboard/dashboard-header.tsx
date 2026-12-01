@@ -28,6 +28,7 @@ import {
 import Link from "next/link"
 import { useRouter, usePathname } from "next/navigation"
 import type { User as UserType } from "@/lib/types"
+import { isPlatformSuperAdmin, isPlatformStaffAdmin } from "@/lib/auth-helpers"
 
 interface DashboardHeaderProps {
   user: UserType | null
@@ -50,8 +51,8 @@ export function DashboardHeader({ user }: DashboardHeaderProps) {
     return pathname.startsWith(path)
   }
 
-  const isSuperAdmin = user?.role === "super_admin"
-  const isAdmin = user?.role === "admin"
+  const isSuperAdmin = isPlatformSuperAdmin(user)
+  const isAdmin = isPlatformStaffAdmin(user)
   const isHotel = user?.account_type === "hotel"
 
   return (
